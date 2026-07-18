@@ -4,6 +4,4 @@ electron-dist-*/
 data/
 .env
 *.tsbuildinfo
-*.js
-*.d.ts
-!src/**/*.d.ts
+vite.config.ts.timestamp-*
