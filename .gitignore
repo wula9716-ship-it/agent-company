@@ -1,0 +1,9 @@
+node_modules/
+dist/
+electron-dist-*/
+data/
+.env
+*.tsbuildinfo
+*.js
+*.d.ts
+!src/**/*.d.ts
