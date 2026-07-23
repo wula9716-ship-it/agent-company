@@ -26,6 +26,8 @@ export function AgentNode({
   const progress = rt?.progress ?? 0;
   const led = STATUS_COLOR[status];
   const busy = status === 'working' || status === 'thinking';
+  // T4：工作中且真实正在调工具（toolActive 由服务端在 tool.run 期间置 true）时显示次级标签
+  const toolBusy = status === 'working' && !!rt?.toolActive;
 
   const filled = Math.round((progress / 100) * SEGMENTS);
 
@@ -39,7 +41,7 @@ export function AgentNode({
           agentId={node.id}
           activity={STATUS_TO_ACTIVITY[status]}
           facing="down"
-          size={node.tier === 'ceo' ? 76 : 60}
+          size={node.tier === 'ceo' ? 64 : 52}
         />
         <div className="agent-meta">
           <div className="agent-name-row">
@@ -49,6 +51,11 @@ export function AgentNode({
           <div className="agent-title">{node.title}</div>
           <div className="status-pill" style={{ color: led, borderColor: led }}>
             {STATUS_LABEL[status]}
+            {toolBusy && (
+              <span className="status-sub" title="真实工具执行中">
+                🔧 调工具
+              </span>
+            )}
           </div>
         </div>
       </div>

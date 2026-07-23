@@ -1,127 +1,175 @@
-# SPRITES.md — 像素小人美术重做（提示词4 落地记录）
+# SPRITES.md — 像素美术（角色 + 办公室 tileset）署名与规格
 
-> 本文件对应 `提示词4-像素小人美术重做.md`。所有美术决策、技术选型、验收对照集中在此，
-> 便于后续维护与"为什么这样画"的追溯。
-
----
-
-## 一、技术选型：方案 A（SVG Sprite，程序化生成）
-
-采用 `提示词4 §五` 推荐的 **方案 A**：用 SVG 在 `48×72` 画布上逐部件绘制，
-由 `characterGen.ts` **程序化生成**几何，而非手写 176 帧 SVG 或 PNG 美术资源。
-
-**为什么不用方案 B/C**：
-- 方案 B（PNG sprite sheet）需要外部美术资源，且改色需重画，与本项目"纯前端 SVG 技术栈"不一致。
-- 方案 C（box-shadow 技法）11 角色 × 4 朝向 × 4 状态 = 176 帧手写，代码量爆炸，不现实。
-
-**程序化生成器的优势**：
-- 11 个角色靠「发型 / 服装 / 配饰」参数化区分，批量生产成本为零；
-- 改色只需改 `RAW` 矩阵里的 `shirtColor`，全角色联动；
-- 与 `OfficeScene` 现有 SVG 栈一致，主题化/暗色模式天然兼容。
+> 本文件对应 `提示词4-像素小人美术重做.md`。
+> **v5 重大变更**：办公室背景从手搓 16×16 tile 升级为 OpenOPC 预渲染真实像素办公室背景图
+> (`office-bg.png`) + 32px tileset (`office-tileset-32.png`)，角色精灵保持 pixel-agents / Metro City 体系不变。
 
 ---
 
-## 二、硬指标达成对照（提示词4 §七）
+## 一、美术来源与署名（务必保留）
 
-| 验收项 | 实现方式 | 状态 |
-|--------|----------|------|
-| 像素颗粒度 ≤ 3px | `OfficeScene` 中 `size=64`，48 逻辑像素 → ~1.3px/单位（×office 缩放后仍 >1px，放大 200% 约 2.6px） | ✅ |
-| 画布 48×72 | `viewBox="0 0 48 72"`，原 16×20 的 10 倍细节 | ✅ |
-| 1px 描边轮廓 | 每个部件 `"#2A2A3E"` 外扩 1px 描边（非纯黑） | ✅ |
-| 11 角色静态可辨 | 发型 > 服装 > 配饰，见下方矩阵 | ✅ |
-| 行走 4 帧切换 | CSS `pc-legs` 升级为 4 相 `steps(1)` 腿循环 | ✅ |
-| 脚下软阴影 | `<ellipse cx=24 cy=69.5 rx=11 ry=3 rgba(0,0,0,.28)>` | ✅ |
-| 调色板无纯黑纯白/无高饱和 | 统一 `#1A1A2E` 鞋、`#F5F5F5` 替代白；主色 `desaturate(0.18)` | ✅ |
-| 对接 motion/activity/facing | `PixelCharacter` 直接消费 props，状态机在 `OfficeScene` | ✅ |
-| 头身比 1:2.5 | 头 ~20px / 身 ~50px 逻辑像素 | ✅ |
+- **直接来源**：
+  - `pixel-agents-hq/pixel-agents`（https://github.com/pixel-agents-hq/pixel-agents）。
+    其"动画像素艺术办公室"可视化即 OpenOPC 的像素办公室所借鉴。
+  - `HKUDS/OpenOPC`（https://github.com/HKUDS/OpenOPC）。本次直接从 OpenOPC 的
+    `opc/plugins/office_ui/frontend_dist/assets/` 复制了 **`office-bg.png`**（预渲染办公室背景）
+    和 **`office-tileset-32.png`**（32px 动态 tileset）到本项目的
+    `src/company/sprites/openopc/`。
+- **原始素材**：
+  - **角色精灵**：基于 **JIK-A-4** 的
+    **"Metro City — Free Topdown Character Pack"**（itch.io，免费，**[需署名](https://jik-a-4.itch.io/metro-city-free-topdown-character-pack)**）。
+  - **办公室 tileset**（地板/墙/地毯/家具）：同样来自 pixel-agents 项目
+    `webview-ui/public/assets/`，底层素材源自 **JIK-A-4 Metro City** 包及同类免费像素素材。
+  - **OpenOPC 预渲染办公室背景 / 32px tileset**：来自 OpenOPC 构建产物，OpenOPC 基于 MIT 协议开源。
+- **许可**：遵循各创作者要求的署名条款。任何对外发布须保留上述署名。
 
----
-
-## 三、11 角色视觉差异化矩阵（真实 agent，来源 `server/org.ts`）
-
-> 注：提示词4 §四给出的"威总/柴工/林姐"为**虚构示例**；真实项目只有 `org.ts` 里的
-> 11 个 agent。以下矩阵以真实角色为准，差异化原则遵循 spec：「发型 > 服装 > 配饰」。
-
-| Agent | 职位 | 发型 | 发色 | 服装 | 配饰 | 视觉记忆点 |
-|-------|------|------|------|------|------|-----------|
-| ceo | 总指挥(CEO) | slickBack 背头 | #2A2A2E 黑 | suit 西装 | **红领带** | 唯一穿西装打领带，决策者排面 |
-| pm | 研发经理 | short 利落短发 | #3A2A1A 深棕 | shirt 衬衫 | **黑框眼镜** | 眼镜=技术骨干身份 |
-| ops | 运营经理 | longHair 长发及肩 | #6B4A2B 栗 | knit 针织 | 无 | 长发+暖橙，运营的温度 |
-| fin | 财务经理 | grayShort 花白短发 | #9A9A9A 灰白 | blazer 西装 | 无 | 花白发+灰绿西装，最稳重 |
-| fe | 前端 | messy 凌乱短发 | #5A3A1A 棕 | hoodie 卫衣 | 无 | 随性前端既视感 |
-| be | 后端 | buzz 寸头 | #2A2A2E 黑 | tshirt T恤 | **工牌** | 极简寸头+胸前工牌 |
-| qa | 测试 | bun 丸子头 | #7A4A2A 棕 | tshirt T恤 | **眼镜** | 丸子头+眼镜，守门员 |
-| content | 内容 | ponytail 马尾 | #D4A82E 黄 | shirt 衬衫 | 无 | 黄发马尾，明亮标签 |
-| community | 社群 | short 短发 | #5A3A1A 棕 | tshirt T恤 | **耳环** | 单侧金耳环，活泼 |
-| accountant | 会计 | bob 波波头 | #2A2A2E 黑 | turtleneck 高领 | 无 | 波波头+黑高领，利落 |
-| auditor | 审计 | sidePart 侧分 | #2A2A2E 黑 | suit 西装 | 无 | 侧分+西装，克制专业 |
-
-**发型不重复清单**（10 种，仅 short 复用 2 次但靠配饰/发色区分）：
-slickBack / short / longHair / grayShort / messy / buzz / bun / ponytail / bob / sidePart。
+> 本项目**未对任何精灵/瓷砖/家具 PNG 做重绘或改色**，仅复用原始素材并通过 CSS 渲染。
 
 ---
 
-## 四、调色板（提示词4 §二.2 合规）
+## 二、精灵图规格（与 pixel-agents/core/src/assets/constants.ts 完全一致）
 
-- 皮肤：`#F5C8A0` / 阴影 `#DBA97E`
-- 描边：`#2A2A3E`（深蓝灰，**非纯黑**）
-- 鞋：`#1A1A2E`（近黑，**非纯黑**）
-- 白替代：`#F5F5F5`（非 `#FFFFFF`）
-- 主色：取自 `agent.color`，统一 `desaturate(0.18)` 规避高饱和原色
-- 衬衫明暗：`shirtDark = darken(0.3)`，`shirtLight = lighten(0.22)`
+| 项目 | 值 |
+|------|----|
+| 每张 `char_N.png` 尺寸 | **112 × 96 px** |
+| 方向行数 | **3 行**（down / up / right） |
+| 每行帧数 | **7 帧** |
+| 单帧尺寸 | **16 × 32 px** |
+| 行顺序 | `CHARACTER_DIRECTIONS = ['down','up','right']` → 行0=down(正面) / 行1=up(背面) / 行2=right(右侧面) |
+| 每行 7 帧语义 | `[走0, 走1, 走2, 打字0, 打字1, 阅读0, 阅读1]` |
+| left 方向 | **水平翻转 right 行**（代码层面 scaleX(-1)，不另存精灵） |
+
+**帧循环**（来自 pixel-agents 状态机）：
+- 行走循环 = `[0, 1, 2, 1]`（4 步，每步 0.15s）
+- 打字循环 = `[3, 4]`（2 步，每步 0.3s）
+- 阅读循环 = `[5, 6]`（2 步）
+- idle / static = 行走帧索引 **1**
+
+本项目 `talking` 复用打字帧 `[3,4]`（精灵无独立"张嘴"帧，说话用打字姿态 + 对话气泡表达）。
 
 ---
 
-## 五、文件结构与数据流
+## 三、渲染方案：CSS sprite-sheet（非 SVG、非 canvas）
+
+**为什么用 CSS sprite-sheet**：
+- 真实美术来自 PNG 精灵表，必须用"切帧"方式渲染，SVG 程序化已不适用；
+- 比逐帧 `<img>` 切换更省 DOM，比 canvas 更贴合本项目现有 SVG/HTML 技术栈；
+- 动画用 `@keyframes` + `steps(1,end)` 在 GPU 上跑，组件不跑逐帧时钟，OfficeScene 的 60fps rAF 只触发 React 协调、不重算几何。
+
+**渲染机制**（`src/company/PixelCharacter.tsx` + `src/index.css`）：
+1. 容器 `.pc-sprite` 设为 `background-image: url(char_N.png)`，`image-rendering: pixelated` 保证放大不糊；
+2. `background-size` = 缩放后整表尺寸；`background-position-y` = 固定方向行偏移；
+3. `background-position-x` 由 `@keyframes` 通过 `calc(var(--fw) * N)` 精确命中第 N 帧
+   （`--fw` 为缩放后单帧宽，由组件按 `size` 注入）；
+4. `walking` → `.sprite-walk`（4 帧 [0,1,2,1]）；`typing/talking` → `.sprite-type`（2 帧 [3,4]）；
+   `idle/thinking` → `.sprite-idle`（静态帧 1）；
+5. `left` 朝向 → 加 `.sprite-left`（对 right 行精灵 `transform: scaleX(-1)` 镜像）。
+
+**尺寸约定**：`size` 为单帧宽度（px），单帧自然 16×32，故显示高 = `size × 2`（顶视角 1:2 惯例）。
+- `OfficeScene` 传 `size=40`（角色 40×80），适配 960×540 办公室坐标系；
+- `AgentNode` 卡片传 CEO `size=64`、其余 `size=52`。
+
+---
+
+## 四、11 角色 → 6 基础精灵映射
+
+> 真实项目只有 `org.ts` 里的 11 个 agent，而素材只有 6 张基础精灵。
+> 映射见 `src/company/sprites/characterSprites.ts` 的 `AGENT_CHAR`，按组织顺序均匀铺开，
+> 同屏视觉不撞车太多。未知 agent 用名字 hash 兜底，保证稳定不跳变。
+
+| Agent | 职位 | 基础精灵 | 备注 |
+|-------|------|----------|------|
+| ceo | 总指挥 | char_0 | 决策者（西装/领带姿态） |
+| pm | 研发经理 | char_1 | 技术骨干 |
+| ops | 运营经理 | char_2 | 运营 |
+| fin | 财务经理 | char_3 | 财务 |
+| fe | 前端 | char_4 | 工程 |
+| be | 后端 | char_5 | 工程 |
+| qa | 测试 | char_0 | 复用 |
+| content | 内容 | char_1 | 复用 |
+| community | 社群 | char_2 | 复用 |
+| accountant | 会计 | char_3 | 复用 |
+| auditor | 审计 | char_4 | 复用 |
+
+> 说明：原始 Metro City 包含更多角色/变体，但 pixel-agents 仅发布 6 张基础精灵。
+> 若后续要 11 角色全差异化，需从原始包补充精灵并扩展 `characters/` 目录与映射表。
+
+---
+
+## 五、文件结构
 
 ```
 src/company/sprites/
-├── characterGen.ts        # 纯函数生成器（无 React 依赖）
-│   ├── getAgentVisual(id) # 取 11 角色外观配置
-│   ├── buildCharacterSVG(v, facing, activity) # 返回内层 SVG 标记
-│   └── buildOldCharacterSVG(color)            # 旧版 16×20，仅预览对比用
-├── {agentId}.svg          # 11 个静态 sprite 文件（ceo/pm/ops/fin/fe/be/qa/content/community/accountant/auditor）
-│                          #   各为 192×72 拼图：down | up | right | left 四朝向（left 镜像 right）
-├── preview.html           # 自包含预览（双击打开，含动画/旧版对比/放大检查）
-├── comparison.html        # 静态对比页（动画冻结，便于截图）
-├── comparison.png         # 旧版 vs 新版 截图（提示词4 §六 交付项 #4）
-└── SPRITES.md             # 本文档
+├── characters/              # 真实角色 PNG 精灵（来自 pixel-agents，未重绘）
+│   ├── char_0.png ~ char_5.png   # 各 112×96
+├── openopc/                 # OpenOPC 预渲染办公室美术（直接照抄）
+│   ├── office-bg.png            # 预渲染办公室背景（640×800）
+│   └── office-tileset-32.png    # 32px tileset
+├── tiles/                   # 办公室 tileset（来自 pixel-agents）
+│   ├── floors/                  # 9 张 16×16 地板灰度 (floor_0..8)
+│   ├── walls/                   # 墙 tileset 64×128 (wall_0, 含 autotiling 16+ 片)
+│   └── carpets/                 # 3 张 64×64 地毯灰度 (carpet_0..2)
+├── furniture/               # 家具 PNG + manifest（来自 pixel-agents）
+│   ├── DESK/, PC/, BOOKSHELF/, CUSHIONED_CHAIR/ ...  # 共 38 张 PNG
+│   └── 每类含 manifest.json(元数据) + *.png(各朝向/状态变体)
+├── characterSprites.ts      # 角色精灵资源模块
+├── OpenOpcOfficeBackground.tsx # OpenOPC 预渲染背景渲染组件
+├── TileOfficeBackground.tsx  # 旧版 tileset 背景（保留作 fallback）
+├── preview.html             # 角色精灵预览
+└── SPRITES.md               # 本文档
 
-src/company/PixelCharacter.tsx  # 接入生成器：按 agentId 取配置 → 缓存 SVG → 包裹 <svg>
-src/company/OfficeScene.tsx     # 调用 <PixelCharacter agentId={n.id} size={64} />
-src/index.css                  # pc-idle / pc-walk / pc-legs(4帧) / pc-arms-* / pc-mouth-talk
-scripts/build-sprite-preview.mjs   # 用 esbuild 打包生成器 → 渲染 preview.html
-scripts/export-sprite-files.mjs    # 用 esbuild 打包生成器 → 落盘 11 个 {agentId}.svg 拼图文件
-scripts/build-comparison-shot.mjs  # 渲染静态对比页 → 调本机 Chrome 无头截图 → comparison.png
+src/company/
+├── PixelCharacter.tsx        # CSS sprite-sheet 角色渲染
+├── OfficeScene.tsx           # 主场景，调用 <OpenOpcOfficeBackground /> + <PixelCharacter />
+├── AgentNode.tsx             # 卡片内 <PixelCharacter />
+src/index.css                 # .openopc-office-bg* + .pc-sprite* + .tile-office-bg* 样式
 ```
-
-**渲染流程**：`OfficeScene` 给 `agentId`+`activity`+`facing` → `PixelCharacter` 查
-`characterGen.getAgentVisual` → `buildCharacterSVG` 产出内层标记（带 `pc-*` 动画类）
-→ 外层 `<svg viewBox="0 0 48 72" shape-rendering="crispEdges">` 包裹，`left` 用
-`scale(-1,1)` 镜像 `right` 版本。动画完全由 CSS 类驱动，组件不做逐帧位移。
-
-**性能**：`PixelCharacter` 用 `Map` 缓存 `(agentId,facing,activity)` 的 SVG 字符串，
-`OfficeScene` 的 60fps rAF 只触发 React 协调，不重算几何。
 
 ---
 
-## 六、如何重新生成预览
+## 六、OpenOPC 背景集成说明（v5）
+
+### 6.1 当前做法
+- `src/company/OpenOpcOfficeBackground.tsx` 直接引用 `openopc/office-bg.png`。
+- `src/company/OfficeScene.tsx` 已替换 `<TileOfficeBackground />` 为 `<OpenOpcOfficeBackground />`。
+- 背景图按当前场景的 **960×540** 坐标系做 `object-fit: cover` 填充，因此会裁剪 OpenOPC 原图
+  （原图 640×800，宽高比不同）。
+
+### 6.2 已知遗留问题
+- **工位坐标未对齐**：`server/org.ts` 的 `OFFICE_LAYOUT` 仍是旧 960×540 布局，
+  角色会站在 OpenOPC 背景图上的任意位置，不一定对应图中的桌椅。
+- 如需完全对齐，有两种后续方案：
+  1. **改场景尺寸**：把 `OfficeScene` 的 `W/H` 从 960×540 改为 **640×800**，
+     同步修改 `server/org.ts` 的 `OFFICE_LAYOUT` / `OFFICE_POINTS` / `ROOMS`，
+     并把 11 个 agent 映射到 OpenOPC 的 11 个 seat 坐标。
+  2. **保持 960×540，重算工位**：按 `object-fit: cover` 的映射比例把 OpenOPC
+     原图 seat 坐标换算到 960×540 场景内。
+
+### 6.3 OpenOPC 单办公室 seat 坐标（tile × 32px）
+```
+会议室：  [8,4] [8,5] [8,6] [11,4] [11,5] [11,6]
+主工位：  [3,13] [6,13] [9,13] [3,16] [6,16] [9,16]
+次工位：  [14,12] [17,12] [14,14] [17,14]
+独立工位：[15,22]
+```
+共 11 个 seat，与本项目 11 个 agent 数量一致。
+
+---
+
+## 七、如何查看效果
 
 ```bash
-cd agent-company
-node scripts/build-sprite-preview.mjs   # 生成 preview.html（动画/对比/放大）
-node scripts/export-sprite-files.mjs    # 导出 11 个 {agentId}.svg 静态拼图
-node scripts/build-comparison-shot.mjs  # 生成 comparison.html + comparison.png 静态截图
-# preview.html 双击打开即可看效果
+# 1) 应用内：npm run dev 后切到「办公室」视图，看 OpenOPC 背景 + 11 角色走动/打字/对话
+# 2) 静态预览：直接双击打开 src/company/sprites/preview.html
+#    （展示 6 张真实精灵 × 3 方向 × idle/walking/typing 动作，无需启动 dev server）
 ```
 
-预览包含：① 11 角色 × 4 朝向静态立绘 ② 动作循环(idle/walking/typing/talking)
-③ 旧版 vs 新版对比 ④ 放大颗粒度/描边检查。
+`preview.html` 所有立绘均为真实 PNG 精灵，与 App 内渲染使用同一套帧布局与 CSS 动画。
 
 ---
 
-## 七、后续可迭代点（非阻塞）
+## 八、后续可迭代点（非阻塞）
 
-- 当前 `typing` 手臂为静态几何 + CSS 上下敲击，未做"前伸到键盘"的弯曲姿势；
-- 侧面/背面仅做必要差异（脸/发），手臂与躯干复用正面布局；
-- 若需更高保真，可用 Aseprite 打草稿后转 SVG（提示词4 §八 建议），替换 `RAW` 矩阵。
+- 素材仅 6 张基础精灵，11 角色未全差异化（见第四节备注）；
+- `talking` 复用打字帧，无独立"张嘴"姿态，靠对话气泡补充语义；
+- 如需更高保真或全差异化，从 Metro City 原包补充精灵并扩展 `characters/` 与 `AGENT_CHAR` 映射。

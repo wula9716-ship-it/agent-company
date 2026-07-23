@@ -14,6 +14,7 @@ import {
 } from './org.js';
 import { bus } from './progressBus.js';
 import { runAgent, chatBetween } from './agentRuntime.js';
+import { resolveTools } from './tools.js';
 
 // 模型解析：unified=全局统一；tiered=各 tier 用自己的默认模型（体现"接入不同大模型"）
 function resolveModel(node: CompanyNode): string {
@@ -193,8 +194,25 @@ async function runManagerBranch(sub: SubTask) {
     // agent:work —— 真实调模型干活（在工位 typing/thinking，progress 增长）
     bus.emitMotionEvent(MOTION_EVENTS.agentWork, worker.id);
 
-    const wOut = await runAgent(worker, buildWorkerPrompt(wt.task, sub), resolveModel(worker), {
+    // T1/T2 工具化改造：若 worker 声明了工具，解析为真实 Tool[] 并连同 taskId 传入
+    // runAgent，驱动「模型返回 tool_call → 本地执行 → 结果回灌」闭环。
+    // 未声明工具的 Agent 不传 tools，行为完全不变。
+    const workerTools = resolveTools(NODE_MAP[wt.assignee]?.tools);
+    const workerInstruction = workerTools.length
+      ? (() => {
+          const toolList = workerTools.map((t) => t.name).join('、');
+          return (
+            `${buildWorkerPrompt(wt.task, sub)}\n\n` +
+            `注意：你已配备以下工具：${toolList}。` +
+            `请优先用这些真实工具产出可交付物——例如 write_file 写真实文件、run_command 跑命令/测试、` +
+            `db_query 查账务库、web_search 检索素材、read_file 读文件、browser_navigate 实地调研。` +
+            `最终用纯文本简要说明你做了什么。`
+          );
+        })()
+      : buildWorkerPrompt(wt.task, sub);
+    const wOut = await runAgent(worker, workerInstruction, resolveModel(worker), {
       onStep: stepReporter(worker.id),
+      ...(workerTools.length ? { tools: workerTools, taskId: wTask.id } : {}),
     });
     updateTask(wTask, { status: 'done' as AgentStatus, progress: 100, result: wOut });
     bus.setAgentStatus(worker.id, 'done', wTask.id);

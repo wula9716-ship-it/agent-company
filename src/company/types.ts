@@ -102,6 +102,7 @@ export interface AgentRuntimeState {
   lastResult?: string;
   model?: string;
   motion?: AgentMotion; // 办公室坐标与动作（对齐契约 §1；Part C 接入后由 SSE 快照下发）
+  toolActive?: boolean; // T4：工具执行中为 true（真实 tool.run 期间），供前端显示「🔧 调工具」次级标签
 }
 
 export interface TaskState {

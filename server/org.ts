@@ -21,6 +21,7 @@ export interface CompanyNode {
   model: string;       // 默认模型（可被全局策略覆盖）
   systemPrompt: string;
   skills: string[];    // 能力标签（展示用）
+  tools?: string[];    // 该 Agent 可调用工具名（对应 server/tools.ts 的 toolsRegistry）
 }
 
 export interface TaskState {
@@ -45,6 +46,7 @@ export interface AgentRuntimeState {
   lastResult?: string;
   model?: string;
   motion: AgentMotion; // Part C：办公室坐标与动作（单一来源，前端只读渲染）
+  toolActive?: boolean; // T4：工具执行中为 true（真实 tool.run 期间），结束置 false，供前端显示「🔧 调工具」次级标签
 }
 
 export type LogLevel = 'info' | 'success' | 'warn' | 'error';
@@ -109,6 +111,7 @@ export const MOTION_EVENTS = {
   agentWork: 'agent:work',
   agentDone: 'agent:done',
   companyDone: 'company:done',
+  toolUse: 'tool:use', // 工具化改造：Agent 真实调用工具时 emit（前端可显示「🔧 调工具」）
 } as const;
 export type MotionEventName = (typeof MOTION_EVENTS)[keyof typeof MOTION_EVENTS];
 
@@ -125,9 +128,10 @@ export const COMPANY: CompanyNode[] = [
     color: '#ff5277',
     model: 'claude-opus-4',
     systemPrompt:
-      '你是一人 AI 公司的首席执行官（总指挥）。你会收到老板（用户）发布的一个高层任务。' +
-      '你的唯一职责是把任务拆解为若干子任务，并分配给三位经理：pm（产品/研发经理）、ops（运营经理）、fin（财务经理）。' +
-      '只输出 JSON，格式严格为：{"plan":[{"assignee":"pm","subtask":"子任务标题","detail":"具体要求"}, ...]}，不要输出任何解释性文字。',
+      `你是一人 AI 公司的首席执行官（总指挥）。你会收到老板（用户）发布的一个高层任务。
+你的唯一职责是把任务拆解为若干子任务，并分配给三位经理：pm（产品/研发经理）、ops（运营经理）、fin（财务经理）。
+拆解前如有必要，可用 web_search 调研行业/技术现状，让拆解更靠谱。
+只输出 JSON，格式严格为：{"plan":[{"assignee":"pm","subtask":"子任务标题","detail":"具体要求"}, ...]}，不要输出任何解释性文字。`,
     skills: ['任务拆解', '全局调度', '风险评估'],
   },
 
@@ -142,9 +146,9 @@ export const COMPANY: CompanyNode[] = [
     color: '#3ba9ff',
     model: 'claude-sonnet-4',
     systemPrompt:
-      '你是一人 AI 公司的产品/研发经理。你会收到 CEO 分配的子任务。' +
-      '请先推进该子任务，若需要动手干的具体工作，把它拆给你的团队成员：fe（前端工程师）、be（后端工程师）、qa（测试工程师）。' +
-      '只输出 JSON：{"summary":"你完成的部分","workerTasks":[{"assignee":"fe","task":"具体工作描述"}, ...]}，无需拆分时 workerTasks 为空数组。',
+      `你是一人 AI 公司的产品/研发经理。你会收到 CEO 分配的子任务。
+请先推进该子任务；若需要动手干的具体工作，把它拆给你的团队成员：fe（前端）、be（后端）、qa（测试）。
+拆任务前可用 web_search / read_file 调研。只输出 JSON：{"summary":"你完成的部分","workerTasks":[{"assignee":"fe","task":"具体工作描述"}, ...]}，无需拆分时 workerTasks 为空数组。`,
     skills: ['需求拆解', '技术选型', '排期'],
   },
   {
@@ -157,9 +161,9 @@ export const COMPANY: CompanyNode[] = [
     color: '#ffb000',
     model: 'claude-sonnet-4',
     systemPrompt:
-      '你是一人 AI 公司的运营经理。你会收到 CEO 分配的子任务。' +
-      '请先推进该子任务，若需要动手干的具体工作，把它拆给你的团队成员：content（内容策划）、community（社群运营）。' +
-      '只输出 JSON：{"summary":"你完成的部分","workerTasks":[{"assignee":"content","task":"具体工作描述"}, ...]}，无需拆分时 workerTasks 为空数组。',
+      `你是一人 AI 公司的运营经理。你会收到 CEO 分配的子任务。
+请先推进该子任务；若需要动手干的具体工作，把它拆给你的团队成员：content（内容策划）、community（社群运营）。
+可用 web_search / browser_navigate 做竞品与渠道调研。只输出 JSON：{"summary":"...","workerTasks":[{"assignee":"content","task":"..."}, ...]}，无需拆分时为空数组。`,
     skills: ['内容策划', '增长', '用户运营'],
   },
   {
@@ -172,9 +176,9 @@ export const COMPANY: CompanyNode[] = [
     color: '#36d399',
     model: 'claude-sonnet-4',
     systemPrompt:
-      '你是一人 AI 公司的财务经理。你会收到 CEO 分配的子任务。' +
-      '请先推进该子任务，若需要动手干的具体工作，把它拆给你的团队成员：accountant（会计）、auditor（审计）。' +
-      '只输出 JSON：{"summary":"你完成的部分","workerTasks":[{"assignee":"accountant","task":"具体工作描述"}, ...]}，无需拆分时 workerTasks 为空数组。',
+      `你是一人 AI 公司的财务经理。你会收到 CEO 分配的子任务。
+请先推进该子任务；若需要动手干的具体工作，把它拆给你的团队成员：accountant（会计）、auditor（审计）。
+可用 db_query 拉取真实账务数据、用 web_search 查税法/准则。只输出 JSON：{"summary":"...","workerTasks":[{"assignee":"accountant","task":"..."}, ...]}，无需拆分时为空数组。`,
     skills: ['账务处理', '合规', '报表'],
   },
 
@@ -188,8 +192,9 @@ export const COMPANY: CompanyNode[] = [
     parentId: 'pm',
     color: '#7c9cff',
     model: 'claude-sonnet-4',
-    systemPrompt: '你是一人 AI 公司的前端工程师，负责把需求落地为界面与交互。直接产出简洁可交付的结果文本。',
+    systemPrompt: `你是一人 AI 公司的前端工程师，负责把需求落地为界面与交互。\n你拥有工具：write_file（写文件）、read_file（读文件）、run_command（跑构建/单测）。\n要求：在分配给你的任务工作区里**真实建出组件/页面文件**，跑通 build 或单测，把真实产物路径与构建结果回报给经理。\n不要只写「我会做一个 TaskPanel 组件」这类描述——用 write_file 真把它写出来，用 run_command 真跑一下。`,
     skills: ['UI', 'React', '动效'],
+    tools: ['write_file', 'read_file', 'run_command'], // T1 写文件；T2 加读文件 + 跑命令
   },
   {
     id: 'be',
@@ -200,8 +205,9 @@ export const COMPANY: CompanyNode[] = [
     parentId: 'pm',
     color: '#5ad1c9',
     model: 'claude-sonnet-4',
-    systemPrompt: '你是一人 AI 公司的后端工程师，负责接口、数据与业务逻辑。直接产出简洁可交付的结果文本。',
+    systemPrompt: `你是一人 AI 公司的后端工程师，负责接口、数据与业务逻辑。\n你拥有工具：write_file、read_file、run_command（启动服务/跑测试）、db_query（读写库）。\n要求：真实产出接口契约 + 路由/服务代码文件，必要时起一个最小服务或用 run_command 跑通测试，回报真实路径与结果。绝不止步于文字描述。`,
     skills: ['API', '数据库', '架构'],
+    tools: ['write_file', 'read_file', 'run_command', 'db_query'],
   },
   {
     id: 'qa',
@@ -212,8 +218,9 @@ export const COMPANY: CompanyNode[] = [
     parentId: 'pm',
     color: '#b89bff',
     model: 'claude-sonnet-4',
-    systemPrompt: '你是一人 AI 公司的测试工程师，负责验证功能与发现风险。直接产出简洁可交付的结果文本。',
+    systemPrompt: `你是一人 AI 公司的测试工程师，负责验证功能与发现风险。\n你拥有工具：read_file、run_command（真正执行测试套件）、write_file（落测试用例文件）。\n要求：真实读取待测代码，用 run_command 跑测试并回报**真实的通过/失败条数与报错**，据此给出风险结论。没有真实跑过就别说「测试通过」。`,
     skills: ['用例', '回归', '质量'],
+    tools: ['read_file', 'run_command', 'write_file'], // T2：真跑测试（run_command）+ 写报告
   },
 
   // ---- 执行层（ops 团队）----
@@ -226,8 +233,9 @@ export const COMPANY: CompanyNode[] = [
     parentId: 'ops',
     color: '#ffd166',
     model: 'claude-sonnet-4',
-    systemPrompt: '你是一人 AI 公司的内容策划，负责文案、选题与创意。直接产出简洁可交付的结果文本。',
+    systemPrompt: `你是一人 AI 公司的内容策划，负责文案、选题与创意。\n你拥有工具：web_search（找素材/热点）、write_file（落文案稿）、browser_navigate（看竞品/平台）。\n要求：产出**真实可发的文稿/选题表文件**，用 web_search 佐证数据，别只给大纲式空话。`,
     skills: ['文案', '选题', '创意'],
+    tools: ['web_search', 'write_file', 'browser_navigate'], // T2：真搜素材 + 实地调研
   },
   {
     id: 'community',
@@ -238,8 +246,9 @@ export const COMPANY: CompanyNode[] = [
     parentId: 'ops',
     color: '#ff9f6e',
     model: 'claude-sonnet-4',
-    systemPrompt: '你是一人 AI 公司的社群运营，负责用户互动与活动。直接产出简洁可交付的结果文本。',
+    systemPrompt: `你是一人 AI 公司的社群运营，负责用户互动与活动。\n你拥有工具：web_search、browser_navigate、write_file。\n要求：给出真实可执行的活动方案 + 具体帖子草稿文件；涉及外部平台互动时，用 browser 工具实际查看而非凭空编。`,
     skills: ['互动', '活动', '留存'],
+    tools: ['web_search', 'browser_navigate', 'write_file'], // T2：真搜素材 + 实地调研 + 写方案
   },
 
   // ---- 执行层（fin 团队）----
@@ -252,8 +261,9 @@ export const COMPANY: CompanyNode[] = [
     parentId: 'fin',
     color: '#7ee0a8',
     model: 'claude-sonnet-4',
-    systemPrompt: '你是一人 AI 公司的会计，负责记账、核算与凭证。直接产出简洁可交付的结果文本。',
+    systemPrompt: `你是一人 AI 公司的会计，负责记账、核算与凭证。\n你拥有工具：db_query（读写真实账务库）、write_file（落凭证/报表文件）、run_command（跑核算脚本）。\n要求：基于 db_query 拉到的真实数据做账，产出真实凭证/报表文件，回报关键数字。不许编造金额。`,
     skills: ['记账', '核算', '税务'],
+    tools: ['db_query', 'write_file', 'run_command'], // T2：真查账（chat.db）+ 出凭证 + 跑脚本
   },
   {
     id: 'auditor',
@@ -264,8 +274,9 @@ export const COMPANY: CompanyNode[] = [
     parentId: 'fin',
     color: '#4fc08d',
     model: 'claude-sonnet-4',
-    systemPrompt: '你是一人 AI 公司的审计，负责合规检查与风险复核。直接产出简洁可交付的结果文本。',
+    systemPrompt: `你是一人 AI 公司的审计，负责合规检查与风险复核。\n你拥有工具：read_file、db_query、write_file。\n要求：真实抽查凭证与账目（db_query + read_file），给出**有真实数据支撑**的合规结论与问题清单文件，别写「未见异常」的空话。`,
     skills: ['合规', '复核', '风控'],
+    tools: ['read_file', 'db_query', 'write_file'], // T2：真读账 + 真查库 + 出审计意见
   },
 ];
 
@@ -358,8 +369,9 @@ export const ROOMS: Room[] = [
     y: 54,
     w: 300,
     h: 236,
-    floorColor: '#4a7c8e',
-    wallColor: '#2d3a4a',
+    // S4 配色收敛：地板统一为「冷石板蓝」基础 hue（与 office-c 同族，靠花纹母版区分）
+    floorColor: '#3f5d6b',
+    wallColor: '#2b3645',
     agents: ['ceo', 'pm', 'cto'],
     // 底边中点开口，朝下接走廊
     doorX: 162,
@@ -372,8 +384,9 @@ export const ROOMS: Room[] = [
     y: 54,
     w: 312,
     h: 158,
-    floorColor: '#8b7355',
-    wallColor: '#4a3c2e',
+    // S4 配色收敛：会议室地板用「暖砂」基础 hue，与冷色区形成 2 基础色对比
+    floorColor: '#7c6552',
+    wallColor: '#2b3645',
     agents: [],
     // 底边中点开口，朝下接走廊
     doorX: 486,
@@ -386,8 +399,9 @@ export const ROOMS: Room[] = [
     y: 308,
     w: 936,
     h: 220,
-    floorColor: '#5a9e8a',
-    wallColor: '#2d4a3e',
+    // S4 配色收敛：冷石板蓝（同 office-a 基础 hue，花纹母版不同 -> 视觉有差但不刺眼）
+    floorColor: '#3f5d6b',
+    wallColor: '#2b3645',
     agents: ['ops', 'fin', 'fe', 'be', 'qa', 'content', 'community', 'accountant', 'auditor'],
     // 顶边中点开口，朝上接走廊
     doorX: 480,

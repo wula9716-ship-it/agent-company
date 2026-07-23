@@ -310,12 +310,32 @@ body {
   margin-top: 2px;
 }
 .status-pill {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-top: 6px;
   font-size: 11px;
   padding: 2px 8px;
   border: 1px solid;
   border-radius: 10px;
+}
+/* T4：工作中且真实正在调工具时的次级标签（机械指示灯风） */
+.status-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 8px;
+  color: #0a0e14;
+  background: #ffb000;
+  box-shadow: 0 0 6px rgba(255, 176, 0, 0.8);
+  animation: toolPulse 0.9s ease-in-out infinite;
+}
+@keyframes toolPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 .seg-bar {
   display: flex;
@@ -369,6 +389,60 @@ body {
    ======================================================================= */
 .pixel-char {
   transform-origin: center bottom;
+}
+
+/* ---- v3：真实 PNG 精灵（OpenOPC / pixel-agents 角色）sprite-sheet 渲染 ----
+   每个 char_N.png = 112×96，3 方向行 × 7 帧/行，每帧 16×32。
+   动画完全靠 @keyframes steps(1,end) 切 background-position-x，
+   --fw 为缩放后单帧宽，calc(var(--fw) * N) 精确命中第 N 帧。 */
+.pc-sprite {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+  background-repeat: no-repeat;
+  transform-origin: center bottom;
+}
+/* left 朝向 = 水平翻转 right 行精灵 */
+.pc-sprite.sprite-left {
+  transform: scaleX(-1);
+}
+.pc-sprite-wrap {
+  display: inline-block;
+  transform-origin: center bottom;
+}
+/* 走路时整体轻微上下颠（与帧动画叠加，更有节奏感） */
+.pc-sprite-wrap.is-walking {
+  animation: pc-sprite-bob 0.34s ease-in-out infinite;
+}
+@keyframes pc-sprite-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+/* idle / thinking：静态站姿（行走帧 1）；由 inline background-position-x 固定 */
+.pc-sprite.sprite-idle {
+  /* 无动画；帧位由组件内联样式控制 */
+}
+
+/* walking：4 帧循环 [0,1,2,1]，每帧 0.15s（与 WALK_FRAME_DURATION_SEC 对齐） */
+.pc-sprite.sprite-walk {
+  animation: pc-sprite-walk 0.6s steps(1, end) infinite;
+}
+@keyframes pc-sprite-walk {
+  0%   { background-position-x: calc(var(--fw) * 0); }
+  25%  { background-position-x: calc(var(--fw) * -1); }
+  50%  { background-position-x: calc(var(--fw) * -2); }
+  75%  { background-position-x: calc(var(--fw) * -1); }
+  100% { background-position-x: calc(var(--fw) * 0); }
+}
+
+/* typing / talking：2 帧 [3,4]，每帧 0.3s（与 TYPE_FRAME_DURATION_SEC 对齐） */
+.pc-sprite.sprite-type {
+  animation: pc-sprite-type 0.6s steps(1, end) infinite;
+}
+@keyframes pc-sprite-type {
+  0%, 49.99% { background-position-x: calc(var(--fw) * -3); }
+  50%, 100%  { background-position-x: calc(var(--fw) * -4); }
 }
 
 /* 名牌 */
@@ -758,6 +832,23 @@ body {
   display: block;
 }
 
+/* OpenOPC 预渲染办公室背景 */
+.openopc-office-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #2a2520;
+}
+.openopc-office-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 /* ---- 像素小人（办公室场景，由 PixelCharacter 渲染）---- */
 .pixel-char {
   font-family: 'SF Mono', 'Cascadia Code', 'Consolas', 'Courier New', monospace;
@@ -1105,6 +1196,18 @@ body {
   pointer-events: auto;
   cursor: pointer;
 }
+/* S4：角色脚下椭圆阴影，落在脚底，与家具阴影同源视觉 */
+.pc-feet-shadow {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 34px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.34), rgba(0, 0, 0, 0) 70%);
+  pointer-events: none;
+}
 /* 点击详情气泡：深色工业风浮卡 */
 .pc-popup {
   position: absolute;
@@ -1234,4 +1337,145 @@ body {
   margin-top: 4px;
   font-size: 11px;
   color: var(--steel-muted);
+}
+
+/* =======================================================================
+   Part C - Tile Office Background (pixel-agents 真实 tileset)
+   替代手搓 SVG 地板/墙/家具,使用真实 PNG + CSS sprite-sheet 渲染
+   ======================================================================= */
+
+.tile-office-bg {
+  position: absolute;
+  top: 0; left: 0;
+  width: 960px; height: 540px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* floor tiles: 16x16 repeat */
+.tile-floor {
+  position: absolute;
+  background-repeat: repeat;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  opacity: 0.9;
+}
+
+/* wall tiles: autotiling pieces from sprite sheet */
+.tile-wall {
+  position: absolute;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* room label overlay */
+.tile-room-label {
+  position: absolute;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: monospace;
+  color: rgba(255,255,255,0.35);
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+/* doorway cutout in walls */
+.tile-doorway {
+  position: absolute;
+  background: #1a1a2e;
+  border-radius: 1px;
+}
+
+/* furniture container */
+.tile-furn {
+  position: absolute;
+  pointer-events: none;
+}
+
+.furn-img {
+  position: absolute;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  /* don't let furniture images be selectable/draggable */
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* S4：单件家具容器（背负阴影 + 深度排序）。父级为画布或 collab/boss 容器 */
+.furn-item {
+  position: absolute;
+  pointer-events: none;
+}
+/* 家具图在容器内回到相对定位(0,0)，配合 .furn-shadow 落在底边 */
+.furn-item .furn-img {
+  position: relative;
+  left: 0;
+  top: 0;
+}
+/* 脚下椭圆阴影：中心在家具底边，半透明径向渐变，软边 */
+.furn-shadow {
+  position: absolute;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0) 72%);
+  pointer-events: none;
+}
+
+.furn-desk { z-index: 1; }
+.furn-pc { z-index: 2; }
+.furn-chair { z-index: 3; }
+
+/* collab area */
+.tile-collab-spot {
+  position: absolute;
+  width: 96px; height: 96px;
+  border-radius: 50%;
+  background: rgba(20,29,41,0.85);
+  border: 2px solid #2b323d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tile-collab-spot span {
+  position: absolute;
+  bottom: -18px;
+  font-size: 12px;
+  color: #8b949e;
+  font-family: monospace;
+  white-space: nowrap;
+}
+
+/* boss podium */
+.tile-boss-desk {
+  position: absolute;
+  width: 148px; height: 42px;
+  border-radius: 7px;
+  background: #161d27;
+  border: 2px solid #3ba9ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tile-boss-desk span {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%,-50%);
+  font-size: 12px;
+  color: #c9d1d9;
+  font-family: monospace;
+  white-space: nowrap;
+  z-index: 10;
+}
+
+/* name tag below workstation */
+.tile-name-tag {
+  position: absolute;
+  font-size: 11px;
+  color: #8b949e;
+  font-family: monospace;
+  text-align: center;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }

@@ -1,29 +1,33 @@
-// 星露谷风像素小人（提示词4 重做版）：由 characterGen 程序化生成 48×72 SVG，
-// 动作完全由 props（activity/facing）驱动，动画复用 src/index.css 的 pc-* 帧类。
+// 星露谷风像素小人（提示词4 重做版 v3）：直接渲染 OpenOPC / pixel-agents 的
+// 真实角色精灵图（char_0~char_5.png），用 CSS sprite-sheet（background-image +
+// background-position + image-rendering: pixelated）驱动帧动画，不再手搓 SVG。
+//
+// 美术来源与署名见 src/company/sprites/SPRITES.md（务必保留，itch.io 要求署名）。
+//
+// 渲染方案：
+//   - 每个 char_N.png 是一张 112×96 的精灵表：3 方向行 × 7 帧/行，每帧 16×32。
+//   - 方向行：0=down(正面) / 1=up(背面) / 2=right(右侧面)；left = 水平翻转 right 行。
+//   - 帧语义：[走0,走1,走2,打字0,打字1,阅读0,阅读1]；
+//       walking → [0,1,2,1]；typing/talking → [3,4]；idle/thinking → 帧 1（静态站姿）。
+//   - 动画完全由 CSS 类 + @keyframes steps() 驱动（见 src/index.css 的 .pc-sprite-*），
+//     组件不跑逐帧时钟，OfficeScene 的 60fps rAF 只触发 React 协调，不重算几何。
 // 契约见 types.ts：本组件只负责「渲染动作」，不实现任何移动逻辑。
+import type { CSSProperties } from 'react';
 import { Activity, Facing } from './types';
 import {
-  buildCharacterSVG,
-  genericVisual,
-  getAgentVisual,
-  type AgentVisual,
-} from './sprites/characterGen';
+  CHAR_URLS,
+  FRAME_W,
+  FRAME_H,
+  SHEET_W,
+  SHEET_H,
+  getCharIndex,
+} from './sprites/characterSprites';
 
-// 缓存：同一 (agentId, facing, activity) 的 SVG 内层只生成一次，
-// 避免 OfficeScene 每帧 rAF 重算（11 角色 × 60fps 的代价）。
-const cache = new Map<string, string>();
-function getInner(v: AgentVisual, facing: 'down' | 'up' | 'right', activity: Activity): string {
-  const key = `${v.id}:${facing}:${activity}`;
-  let s = cache.get(key);
-  if (!s) {
-    s = buildCharacterSVG(v, facing, activity);
-    cache.set(key, s);
-  }
-  return s;
-}
+// 方向 → 精灵表行号（与 pixel-agents/core/src/assets/constants.ts 完全一致）
+const DIR_ROW: Record<'down' | 'up' | 'right', number> = { down: 0, up: 1, right: 2 };
 
 export interface PixelCharacterProps {
-  /** agent 唯一 id，用于取差异化外观（11 角色矩阵） */
+  /** agent 唯一 id，用于取差异化外观（11 角色 → 6 基础精灵） */
   agentId?: string;
   activity: Activity;
   facing: Facing;
@@ -34,16 +38,13 @@ export interface PixelCharacterProps {
   talkingWith?: string;
   /** 名牌（头顶上方） */
   label?: string;
-  /** 衣服主色（仅在没有 agentId 时作兜底） */
+  /** 衣服主色（当前精灵图已含配色，此字段保留兼容但不再影响渲染） */
   color?: string;
-  /** 视觉尺寸（像素，≈逻辑像素在屏幕上的大小；默认 64 → 颗粒度 ~1.3px） */
+  /** 视觉宽度（像素）。单帧自然 16 宽，故显示高 = size × 2（1:2 顶视角惯例）。默认 64 */
   size?: number;
   /** OfficeScene 用 rAF 自行逐帧插值，传 true 关闭内置过渡以免双重动画 */
   noTransition?: boolean;
 }
-
-const W = 48;
-const H = 72;
 
 export function PixelCharacter({
   agentId,
@@ -53,23 +54,47 @@ export function PixelCharacter({
   y,
   talkingWith,
   label,
-  color = '#5b8def',
+  color,
   size = 64,
   noTransition = false,
 }: PixelCharacterProps) {
-  const v = agentId ? getAgentVisual(agentId) : genericVisual(color);
+  const idx = getCharIndex(agentId);
+  const url = CHAR_URLS[idx];
 
-  // thinking 用 idle 姿势 + 显示「?」气泡；其余按实际 activity
-  const pose: Activity = activity === 'thinking' ? 'idle' : activity;
-  const flipX = facing === 'left';
-  const facingForDraw = flipX ? 'right' : facing;
+  // 朝向 → 行；left 用 right 行 + 水平翻转
+  const isLeft = facing === 'left';
+  const dir: 'down' | 'up' | 'right' = isLeft ? 'right' : facing;
+  const row = DIR_ROW[dir];
 
-  const walking = activity === 'walking';
-  const idle = activity === 'idle' || activity === 'thinking';
-  const rootAnim = walking ? 'pc-walk' : idle ? 'pc-idle' : '';
+  // 动作 → 动画类 + 静态帧
+  const animClass =
+    activity === 'walking'
+      ? 'sprite-walk'
+      : activity === 'typing' || activity === 'talking'
+        ? 'sprite-type'
+        : 'sprite-idle'; // idle / thinking / 其它：静态站姿
 
-  const inner = getInner(v, facingForDraw, pose);
-  const h = (size * H) / W;
+  // 显示缩放：单帧自然 16×32，size 决定单帧宽度
+  const S = size / FRAME_W;
+  const spriteW = FRAME_W * S; // = size
+  const spriteH = FRAME_H * S; // = 2 × size
+  const sheetW = SHEET_W * S;
+  const sheetH = SHEET_H * S;
+  const fw = FRAME_W * S; // 单帧宽（缩放后），供 CSS 计算 background-position-x
+  const rowY = -row * FRAME_H * S; // 行偏移（缩放后）
+
+  const spriteStyle: CSSProperties = {
+    width: `${spriteW}px`,
+    height: `${spriteH}px`,
+    backgroundImage: `url("${url}")`,
+    backgroundSize: `${sheetW}px ${sheetH}px`,
+    backgroundPositionY: `${rowY}px`,
+    // 静态 idle 用行走帧 1（x = -fw）；walk/type 由 CSS 动画接管 background-position-x
+    backgroundPositionX: animClass === 'sprite-idle' ? 'calc(var(--fw) * -1)' : undefined,
+
+    // 供 @keyframes 通过 calc(var(--fw) * N) 计算各帧 x 偏移
+    ['--fw' as string]: `${fw}px`,
+  } as CSSProperties;
 
   return (
     <div
@@ -81,13 +106,13 @@ export function PixelCharacter({
               left: x,
               top: y,
               transform: 'translate(-50%, -100%)',
-              width: size,
-              height: h,
+              width: spriteW,
+              height: spriteH,
               transition: noTransition ? 'none' : 'left 0.12s linear, top 0.12s linear',
               zIndex: Math.round(y),
               pointerEvents: 'none',
             }
-          : { position: 'relative', width: size, height: h, display: 'inline-block' }
+          : { position: 'relative', width: spriteW, height: spriteH, display: 'inline-block' }
       }
     >
       {label && <div className="pc-label">{label}</div>}
@@ -96,18 +121,9 @@ export function PixelCharacter({
       )}
       {activity === 'thinking' && <div className="pc-bubble pc-bubble-think">?</div>}
 
-      <svg
-        width={size}
-        height={h}
-        viewBox={`0 0 ${W} ${H}`}
-        shapeRendering="crispEdges"
-        className={rootAnim}
-        style={{ overflow: 'visible', display: 'block' }}
-      >
-        <g transform={flipX ? `translate(${W},0) scale(-1,1)` : undefined}>
-          {inner}
-        </g>
-      </svg>
+      <div className={`pc-sprite-wrap ${activity === 'walking' ? 'is-walking' : ''}`}>
+        <div className={`pc-sprite ${animClass} ${isLeft ? 'sprite-left' : ''}`} style={spriteStyle} />
+      </div>
     </div>
   );
 }
